@@ -34,10 +34,6 @@ private struct FilesSettings: View {
                     Button("Choose…") { settings.chooseOutputFolder() }
                 }
                 Toggle("Put full-size and web JPGs in separate folders", isOn: $settings.useSubfolders)
-                Picker("If a file with the same name exists", selection: $settings.replaceExisting) {
-                    Text("Add a number (-2, -3…)").tag(false)
-                    Text("Replace it").tag(true)
-                }
             }
 
             Section {

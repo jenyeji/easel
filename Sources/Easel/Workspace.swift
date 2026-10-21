@@ -434,7 +434,8 @@ final class Workspace: ObservableObject {
         }
 
         let base = settings.fileBaseName(for: edit, originalURL: items[index].url)
-        let (fullURL, webURL) = destinationURLs(base: base)
+        let fullURL = settings.fullFolder.appendingPathComponent(base + ".jpg")
+        let webURL = settings.webFolder.appendingPathComponent(settings.webBaseName(for: base) + ".jpg")
 
         let options = ExportOptions(fullQuality: settings.fullQuality,
                                     webLongEdge: settings.webLongEdge,
@@ -466,8 +467,9 @@ final class Workspace: ObservableObject {
                 }
                 status = "Saved \(fullURL.lastPathComponent) (\(Int(size.width)) × \(Int(size.height)) px) and the web version."
                 isSaving = false
-                if settings.goToNextAfterSave, selectedID == itemID {
-                    selectNextPainting()
+                // Show the After view
+                if selectedID == itemID {
+                    viewMode = .result
                 }
             } catch {
                 errorMessage = error.localizedDescription
@@ -514,23 +516,5 @@ final class Workspace: ObservableObject {
         let folder = settings.outputFolder
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSWorkspace.shared.activateFileViewerSelecting([folder])
-    }
-
-    /// Picks file locations. Unless "replace" is on, adds -2, -3… instead of overwriting.
-    private func destinationURLs(base: String) -> (URL, URL) {
-        let webBase = settings.webBaseName(for: base)
-        func urls(_ n: Int) -> (URL, URL) {
-            let suffix = n == 1 ? "" : "-\(n)"
-            return (settings.fullFolder.appendingPathComponent(base + suffix + ".jpg"),
-                    settings.webFolder.appendingPathComponent(webBase + suffix + ".jpg"))
-        }
-        if settings.replaceExisting { return urls(1) }
-        var n = 1
-        while true {
-            let (full, web) = urls(n)
-            let fm = FileManager.default
-            if !fm.fileExists(atPath: full.path) && !fm.fileExists(atPath: web.path) { return (full, web) }
-            n += 1
-        }
     }
 }

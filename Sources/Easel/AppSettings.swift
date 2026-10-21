@@ -11,7 +11,6 @@ final class AppSettings: ObservableObject {
     // Where files go
     @Published var outputFolderPath: String { didSet { store.set(outputFolderPath, forKey: "outputFolderPath") } }
     @Published var useSubfolders: Bool { didSet { store.set(useSubfolders, forKey: "useSubfolders") } }
-    @Published var replaceExisting: Bool { didSet { store.set(replaceExisting, forKey: "replaceExisting") } }
     /// Where photos copied off a memory card go.
     @Published var importFolderPath: String { didSet { store.set(importFolderPath, forKey: "importFolderPath") } }
     /// Folders you've saved to lately, newest first. Shown in the "Save to" menu.
@@ -52,7 +51,6 @@ final class AppSettings: ObservableObject {
 
         outputFolderPath = store.string(forKey: "outputFolderPath") ?? defaultFolder
         useSubfolders = store.object(forKey: "useSubfolders") as? Bool ?? true
-        replaceExisting = store.object(forKey: "replaceExisting") as? Bool ?? false
         recentFolderPaths = store.stringArray(forKey: "recentFolderPaths") ?? []
         importFolderPath = store.string(forKey: "importFolderPath")
             ?? pictures.appendingPathComponent("Easel").appendingPathComponent("Imported Photos").path

@@ -53,6 +53,11 @@ struct ContentView: View {
                 }
                 .help("Save folder, file names, JPG quality, artist name and canvas sizes (⌘,)")
 
+                Button { workspace.chooseFromMemoryCard() } label: {
+                    ToolbarLabel(title: "Import from Card", systemImage: "sdcard")
+                }
+                .help("Import photos from a camera memory card")
+
                 Button { workspace.showOpenPanel() } label: {
                     ToolbarLabel(title: "Add Photos", systemImage: "plus")
                 }
@@ -403,7 +408,7 @@ struct InspectorView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.large)
                     .disabled(!workspace.canSave)
-                    .help(saveAgainHelp)
+                    .help("Save again, replacing the existing files (⌘S)")
                 } else {
                     if workspace.showMissingFields, let missing = workspace.missingBeforeSave {
                         Label(missing, systemImage: "exclamationmark.circle.fill")
@@ -604,14 +609,8 @@ struct InspectorView: View {
     private var folderDescription: String {
         let path = (settings.outputFolder.path as NSString).abbreviatingWithTildeInPath
         return settings.useSubfolders
-            ? "\(path), in “Full size” and “Web” folders"
+            ? "\(path), in \"Full size\" and \"Web\" folders"
             : path
-    }
-
-    private var saveAgainHelp: String {
-        settings.replaceExisting
-            ? "Save again, replacing the files above (⌘S)"
-            : "Save another copy, with a number like -2 added to the name (⌘S)"
     }
 
     private var fullDetail: String {
