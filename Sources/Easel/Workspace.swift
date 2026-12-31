@@ -34,7 +34,7 @@ final class Workspace: ObservableObject {
             if let guess = sizeGuess, edit.presetID != guess.presetID || edit.useCustomSize {
                 clearSizeGuessNote()
             }
-            if edit.colorFix != oldValue.colorFix || edit.isChecker != oldValue.isChecker {
+            if edit.colorFix != oldValue.colorFix || edit.kind != oldValue.kind {
                 refreshColorFix()
             }
             if edit.isChecker, edit.quad != oldValue.quad || edit.chartID != oldValue.chartID {
@@ -43,6 +43,8 @@ final class Workspace: ObservableObject {
             // Keep the "After" view up to date when the corners, size or orientation change.
             guard viewMode == .result else { return }
             if edit.quad != oldValue.quad
+                || edit.kind != oldValue.kind
+                || edit.crop != oldValue.crop
                 || edit.orientation != oldValue.orientation
                 || edit.presetID != oldValue.presetID
                 || edit.useCustomSize != oldValue.useCustomSize
@@ -80,13 +82,18 @@ final class Workspace: ObservableObject {
     @Published var isReadingChart = false
     /// A note shown when the chart couldn't be found or read.
     @Published var chartStatus: String?
+    /// True while the Straighten slider is being dragged, so the canvas shows a grid.
+    @Published var isStraightening = false
+    /// The crop box from before the Straighten slider started moving. Each step fits this
+    /// to the new angle, so moving the slider back gives back the same box.
+    var straightenBase: CGRect?
 
     /// The open photo before any color fix. `photo` is this with the fix applied.
     var originalPhoto: LoadedPhoto?
     var chartReadTask: Task<Void, Never>?
     var colorFixToken = UUID()
 
-    private let settings = AppSettings.shared
+    let settings = AppSettings.shared
     private var loadToken = UUID()
     private var resultToken = UUID()
     var cardObservers: [NSObjectProtocol] = []
@@ -187,6 +194,8 @@ final class Workspace: ObservableObject {
         errorMessage = nil
         showMissingFields = false
         clearSizeGuessNote()
+        straightenBase = nil
+        isStraightening = false
 
         guard let index = selectedIndex else { return }
         edit = items[index].edit ?? previousEdit.carriedOver()
@@ -233,6 +242,8 @@ final class Workspace: ObservableObject {
                 photo = shown
                 if edit.isChecker {
                     if edit.quad == nil { findChart() }
+                } else if edit.isPlain {
+                    if edit.crop == nil { edit.crop = PlainCrop() }
                 } else if edit.quad == nil {
                     let cg = loaded.previewCG
                     let detected = try? await runInBackground { ImageProcessor.detectPainting(in: cg) }
@@ -269,7 +280,7 @@ final class Workspace: ObservableObject {
     /// When no size is picked (or the picked one was removed in Settings), picks the size
     /// closest to the painting's shape.
     func guessSizeIfNeeded() {
-        guard !edit.isChecker, !edit.useCustomSize, edit.sides(presets: settings.presets) == nil,
+        guard edit.kind == .painting, !edit.useCustomSize, edit.sides(presets: settings.presets) == nil,
               let quad = edit.quad, let pixelSize = photo?.pixelSize,
               let preset = closestPreset(to: quad, imageSize: pixelSize) else { return }
         edit.presetID = preset.id
@@ -306,6 +317,7 @@ final class Workspace: ObservableObject {
 
     /// Why the After view can't show the painting, if something's missing.
     var resultProblem: String? {
+        if edit.isPlain { return resultError }
         guard photo != nil, edit.quad != nil, !edit.isChecker else { return nil }
         if edit.sides(presets: settings.presets) == nil {
             return edit.useCustomSize
@@ -323,7 +335,8 @@ final class Workspace: ObservableObject {
             findChart()
             return
         }
-        guard let loaded = photo else { return }
+        // Plain photos aren't straightened, so there are no edges to find.
+        guard !edit.isPlain, let loaded = photo else { return }
         let cg = loaded.previewCG
         let photoID = selectedID
         Task {
@@ -334,7 +347,11 @@ final class Workspace: ObservableObject {
     }
 
     func resetCorners() {
-        edit.quad = .inset
+        if edit.isPlain {
+            resetCrop()
+        } else {
+            edit.quad = .inset
+        }
     }
 
     // MARK: Before / After
@@ -345,6 +362,10 @@ final class Workspace: ObservableObject {
 
     func renderResult() {
         resultError = nil
+        if edit.isPlain {
+            renderPlainResult()
+            return
+        }
         guard let loaded = photo, let quad = edit.quad,
               let aspect = resultAspect(photo: loaded, quad: quad) else {
             resultImage = nil
@@ -364,6 +385,22 @@ final class Workspace: ObservableObject {
         }
     }
 
+    private func renderPlainResult() {
+        guard let loaded = photo, let crop = edit.crop else {
+            resultImage = nil
+            return
+        }
+        let token = UUID()
+        resultToken = token
+        Task {
+            let image = try? await runInBackground { try ImageProcessor.previewPlain(photo: loaded, crop: crop) }
+            if token == resultToken {
+                resultImage = image
+                if image == nil { resultError = "Couldn't crop this photo. Try making the box bigger." }
+            }
+        }
+    }
+
     /// The painting's proportions, or the chart's for a checker photo.
     private func resultAspect(photo: LoadedPhoto, quad: Quad) -> (width: Double, height: Double)? {
         guard edit.isChecker else { return edit.aspect(presets: settings.presets) }
@@ -376,11 +413,17 @@ final class Workspace: ObservableObject {
 
     /// Title and size must be filled in before saving. Missing ones are pointed out when you press Save.
     var canSave: Bool {
-        photo != nil && edit.quad != nil && !isSaving && !edit.isChecker
+        guard photo != nil, !isSaving else { return false }
+        switch edit.kind {
+        case .painting: return edit.quad != nil
+        case .plain: return edit.crop != nil
+        case .checker: return false
+        }
     }
 
     var isTitleMissing: Bool { edit.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    var isSizeMissing: Bool { edit.sides(presets: settings.presets) == nil }
+    /// Plain photos have no canvas size.
+    var isSizeMissing: Bool { edit.kind == .painting && edit.sides(presets: settings.presets) == nil }
 
     /// "Add a title and pick a canvas size before saving.", or nil when nothing is missing.
     var missingBeforeSave: String? {
@@ -395,17 +438,28 @@ final class Workspace: ObservableObject {
 
     /// The name the naming style would give this photo (ignoring any typed name).
     var styleFileName: String {
-        var plain = edit
-        plain.customFileName = ""
-        return settings.fileBaseName(for: plain, originalURL: selectedItem?.url)
+        var untyped = edit
+        untyped.customFileName = ""
+        return baseName(for: untyped, item: selectedItem)
     }
 
     var fileNamePreview: (full: String, web: String) {
-        let base = settings.fileBaseName(for: edit, originalURL: selectedItem?.url)
+        let base = baseName(for: edit, item: selectedItem)
         return (base + ".jpg", settings.webBaseName(for: base) + ".jpg")
     }
 
+    /// The file name (no extension) for a photo. Plain photos end in "_photo", numbered if needed.
+    func baseName(for edit: PhotoEdit, item: PhotoItem?) -> String {
+        edit.isPlain
+            ? plainBaseName(for: edit, item: item)
+            : settings.fileBaseName(for: edit, originalURL: item?.url)
+    }
+
     var expectedPixelSize: CGSize? {
+        if edit.isPlain {
+            guard let loaded = photo, let crop = edit.crop else { return nil }
+            return crop.outputSize(photoSize: loaded.pixelSize)
+        }
         guard let loaded = photo, let quad = edit.quad,
               let aspect = edit.aspect(presets: settings.presets) else { return nil }
         return ImageProcessor.expectedSize(photo: loaded, quad: quad,
@@ -420,9 +474,19 @@ final class Workspace: ObservableObject {
             NSSound.beep()
             return
         }
-        guard let loaded = photo, let quad = edit.quad,
-              let aspect = edit.aspect(presets: settings.presets),
-              let index = selectedIndex else { return }
+        guard let loaded = photo, let index = selectedIndex else { return }
+        enum Job {
+            case painting(Quad, (width: Double, height: Double))
+            case plain(PlainCrop)
+        }
+        let job: Job
+        if edit.isPlain {
+            guard let crop = edit.crop else { return }
+            job = .plain(crop)
+        } else {
+            guard let quad = edit.quad, let aspect = edit.aspect(presets: settings.presets) else { return }
+            job = .painting(quad, aspect)
+        }
 
         let fm = FileManager.default
         do {
@@ -433,7 +497,7 @@ final class Workspace: ObservableObject {
             return
         }
 
-        let base = settings.fileBaseName(for: edit, originalURL: items[index].url)
+        let base = baseName(for: edit, item: items[index])
         let fullURL = settings.fullFolder.appendingPathComponent(base + ".jpg")
         let webURL = settings.webFolder.appendingPathComponent(settings.webBaseName(for: base) + ".jpg")
 
@@ -441,10 +505,13 @@ final class Workspace: ObservableObject {
                                     webLongEdge: settings.webLongEdge,
                                     webQuality: settings.webQuality,
                                     webSharpen: settings.webSharpen)
+        // Plain photos only carry the title, date and artist.
+        let isPlain = edit.isPlain
         let info = PhotoInfo(title: edit.title, artist: settings.artist(for: edit),
                              month: edit.month, year: edit.year,
-                             medium: settings.medium(for: edit), size: edit.sizeLabel(presets: settings.presets),
-                             recordID: edit.recordID.trimmingCharacters(in: .whitespacesAndNewlines),
+                             medium: isPlain ? "" : settings.medium(for: edit),
+                             size: isPlain ? "" : edit.sizeLabel(presets: settings.presets),
+                             recordID: isPlain ? "" : edit.recordID.trimmingCharacters(in: .whitespacesAndNewlines),
                              dateFields: ImageProcessor.dateFields(for: Date()))
         let itemID = items[index].id
         let savedEdit = edit
@@ -455,10 +522,17 @@ final class Workspace: ObservableObject {
         Task {
             do {
                 let size = try await runInBackground {
-                    try ImageProcessor.export(photo: loaded, quad: quad,
-                                              aspectWidth: aspect.width, aspectHeight: aspect.height,
-                                              options: options, info: info,
-                                              fullURL: fullURL, webURL: webURL)
+                    switch job {
+                    case .painting(let quad, let aspect):
+                        return try ImageProcessor.export(photo: loaded, quad: quad,
+                                                         aspectWidth: aspect.width, aspectHeight: aspect.height,
+                                                         options: options, info: info,
+                                                         fullURL: fullURL, webURL: webURL)
+                    case .plain(let crop):
+                        return try ImageProcessor.exportPlain(photo: loaded, crop: crop,
+                                                              options: options, info: info,
+                                                              fullURL: fullURL, webURL: webURL)
+                    }
                 }
                 if let i = items.firstIndex(where: { $0.id == itemID }) {
                     items[i].savedFullURL = fullURL

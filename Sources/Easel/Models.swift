@@ -121,12 +121,21 @@ struct PhotoEdit: Equatable, Codable {
     var customLong: Double = 14
     var orientation: Orientation = .portrait
     var quad: Quad?
-    /// This photo is of a color checker, used to work out a color fix. Its corners go on the chart.
-    var isChecker = false
+    /// A painting (straightened to the canvas size), a plain photo (only cropped and turned),
+    /// or a color checker (used to work out a color fix; its corners go on the chart).
+    var kind: PhotoKind = .painting
+    /// For plain photos: the crop, turn and straightening. Kept apart from the painting's corners,
+    /// so switching back and forth loses nothing.
+    var crop: PlainCrop?
+    /// For plain photos: the painting in the list this photo goes with.
+    var goesWith: PhotoItem.ID?
     /// Which chart is in a checker photo.
     var chartID = ColorChart.classic.id
     /// Which color fix a painting photo uses.
     var colorFix: ColorFixChoice = .automatic
+
+    var isChecker: Bool { kind == .checker }
+    var isPlain: Bool { kind == .plain }
 
     /// "2026-09" (or just "2026" with no month), used for {date} in file names.
     var dateForFileName: String {
@@ -325,8 +334,17 @@ extension PhotoEdit {
         customLong = value(.customLong, defaults.customLong)
         orientation = value(.orientation, defaults.orientation)
         quad = value(.quad, defaults.quad)
-        isChecker = value(.isChecker, defaults.isChecker)
+        // Older versions of Easel only knew painting or checker.
+        let legacy = try? decoder.container(keyedBy: LegacyKeys.self)
+        let wasChecker = (try? legacy?.decodeIfPresent(Bool.self, forKey: .isChecker)) ?? false
+        kind = value(.kind, wasChecker ? PhotoKind.checker : defaults.kind)
+        crop = value(.crop, defaults.crop)
+        goesWith = value(.goesWith, defaults.goesWith)
         chartID = value(.chartID, defaults.chartID)
         colorFix = value(.colorFix, defaults.colorFix)
+    }
+
+    private enum LegacyKeys: String, CodingKey {
+        case isChecker
     }
 }

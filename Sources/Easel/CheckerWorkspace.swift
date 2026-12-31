@@ -5,7 +5,7 @@ extension Workspace {
     // MARK: Which fix a photo uses
 
     func isChecker(_ item: PhotoItem) -> Bool {
-        item.id == selectedID ? edit.isChecker : (item.edit?.isChecker ?? false)
+        kind(of: item) == .checker
     }
 
     /// Checker photos with a fix that can be used, oldest first.
@@ -72,19 +72,6 @@ extension Workspace {
     }
 
     // MARK: Checker photos
-
-    /// Marks the open photo as a checker photo (or back to a painting).
-    func setChecker(_ isChecker: Bool) {
-        guard edit.isChecker != isChecker, let index = selectedIndex else { return }
-        items[index].colorFix = nil
-        chartStatus = nil
-        edit.isChecker = isChecker
-        if isChecker {
-            findChart()
-        } else {
-            findEdges()
-        }
-    }
 
     /// Looks for the chart and places the corners on it.
     func findChart() {

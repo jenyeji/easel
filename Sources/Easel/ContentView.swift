@@ -40,12 +40,15 @@ struct ContentView: View {
                     ToolbarLabel(title: "Auto-Find Edges", systemImage: "viewfinder")
                 }
                 .help("Let Easel find the painting's edges and place the corners for you (⌘E)")
-                .disabled(workspace.photo == nil)
+                .disabled(workspace.photo == nil || workspace.edit.isPlain)
 
                 Button { workspace.resetCorners() } label: {
-                    ToolbarLabel(title: "Reset Corners", systemImage: "arrow.counterclockwise")
+                    ToolbarLabel(title: workspace.edit.isPlain ? "Reset Crop" : "Reset Corners",
+                                 systemImage: "arrow.counterclockwise")
                 }
-                .help("Start over: put the corners back to a plain rectangle")
+                .help(workspace.edit.isPlain
+                      ? "Start over: keep the whole photo, level"
+                      : "Start over: put the corners back to a plain rectangle")
                 .disabled(workspace.photo == nil)
 
                 OpenSettingsButton {
@@ -111,11 +114,13 @@ struct PhotoListView: View {
             set: { workspace.select($0) }
         )) {
             ForEach(workspace.items) { item in
-                let checker = workspace.isChecker(item)
+                let kind = workspace.kind(of: item)
+                let checker = kind == .checker
                 HStack(spacing: 8) {
-                    Image(systemName: checker ? "checkerboard.rectangle"
-                                              : (item.savedName == nil ? "photo" : "checkmark.circle.fill"))
-                        .foregroundColor(checker ? Color.purple : (item.savedName == nil ? Color.secondary : Color.green))
+                    Image(systemName: listIcon(kind: kind, saved: item.savedName != nil))
+                        .foregroundColor(checker ? Color.purple
+                                         : item.savedName != nil ? Color.green
+                                         : kind == .plain ? Color.teal : Color.secondary)
                         .frame(width: 18)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.name)
@@ -131,6 +136,10 @@ struct PhotoListView: View {
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
+                        } else if kind == .plain {
+                            Text("Plain photo")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
                         }
                     }
                 }
@@ -154,6 +163,15 @@ struct PhotoListView: View {
                     .frame(maxWidth: .infinity)
                     .padding(8)
             }
+        }
+    }
+
+    private func listIcon(kind: PhotoKind, saved: Bool) -> String {
+        switch kind {
+        case .checker: return "checkerboard.rectangle"
+        case _ where saved: return "checkmark.circle.fill"
+        case .plain: return "crop"
+        case .painting: return "photo"
         }
     }
 }
@@ -198,7 +216,14 @@ struct CanvasView: View {
             if let photo = workspace.photo {
                 switch workspace.viewMode {
                 case .corners:
-                    if workspace.edit.quad != nil {
+                    if workspace.edit.isPlain {
+                        if workspace.edit.crop != nil {
+                            CropEditorView(image: photo.previewCG, photoSize: photo.pixelSize, crop: Binding(
+                                get: { workspace.edit.crop ?? PlainCrop() },
+                                set: { workspace.edit.crop = $0 }
+                            ), showGrid: workspace.isStraightening)
+                        }
+                    } else if workspace.edit.quad != nil {
                         CornerEditorView(image: photo.previewCG, quad: Binding(
                             get: { workspace.edit.quad ?? .inset },
                             set: { workspace.edit.quad = $0 }
@@ -258,6 +283,11 @@ struct StatusBar: View {
     }
 
     private var hint: String {
+        if workspace.edit.isPlain {
+            return workspace.viewMode == .corners
+                ? "Drag the box's edges or corners to crop. Drag inside it to move it."
+                : "This is how the saved image will look."
+        }
         if workspace.edit.isChecker {
             return workspace.viewMode == .corners
                 ? "Drag the corners onto the outer corners of the colored squares. Each small white square should sit inside one color."
@@ -279,20 +309,27 @@ struct InspectorView: View {
         VStack(spacing: 0) {
             Form {
                 Section {
-                    Toggle("Color checker photo", isOn: Binding(
-                        get: { workspace.edit.isChecker },
-                        set: { workspace.setChecker($0) }
-                    ))
+                    // A menu, not segments: three segments are wider than the panel and push it out of shape.
+                    Picker("Photo type", selection: Binding(
+                        get: { workspace.edit.kind },
+                        set: { workspace.setKind($0) }
+                    )) {
+                        ForEach(PhotoKind.allCases) { kind in
+                            Text(kind.label).tag(kind)
+                        }
+                    }
                 } footer: {
-                    Text(workspace.edit.isChecker
-                         ? "Easel reads the chart in this photo and uses it to fix the colors of photos taken in the same light."
-                         : "Turn this on for a photo of your color checker chart.")
+                    Text(kindFooter)
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
 
                 if workspace.edit.isChecker {
                     CheckerPanel()
+                } else {
+                if workspace.edit.isPlain {
+                    plainPhotoSection
+                    cropSection
                 } else {
                 Section("Painting") {
                     TextField("Title", text: $workspace.edit.title, prompt: Text("Required"))
@@ -302,23 +339,7 @@ struct InspectorView: View {
                     TextField("Artist", text: $workspace.edit.artist,
                               prompt: Text(settings.artistName.isEmpty ? "Optional" : settings.artistName))
                         .help("Leave empty to use the default artist from Settings (shown in grey).")
-                    LabeledContent("Date") {
-                        HStack(spacing: 6) {
-                            Picker("Month", selection: $workspace.edit.month) {
-                                Text("No month").tag(0)
-                                Divider()
-                                ForEach(1...12, id: \.self) { month in
-                                    Text(PhotoEdit.monthName(month)).tag(month)
-                                }
-                            }
-                            .labelsHidden()
-                            .fixedSize()
-                            TextField("Year", value: $workspace.edit.year, format: .number.grouping(.never))
-                                .labelsHidden()
-                                .multilineTextAlignment(.trailing)
-                                .frame(width: 56)
-                        }
-                    }
+                    dateRow
                     TextField("Medium", text: $workspace.edit.medium,
                               prompt: Text(settings.defaultMedium.isEmpty ? "Optional" : settings.defaultMedium))
                         .help("Leave empty to use the default medium from Settings (shown in grey).")
@@ -363,6 +384,7 @@ struct InspectorView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                }
                 }
 
                 colorSection
@@ -449,6 +471,123 @@ struct InspectorView: View {
         }
     }
 
+    private var kindFooter: String {
+        switch workspace.edit.kind {
+        case .painting:
+            return "Easel straightens the painting and fits it to the canvas size."
+        case .plain:
+            return "Crop and turn the photo without straightening it. For process shots, setups and studio photos."
+        case .checker:
+            return "Easel reads the chart in this photo and uses it to fix the colors of photos taken in the same light."
+        }
+    }
+
+    private var dateRow: some View {
+        LabeledContent("Date") {
+            HStack(spacing: 6) {
+                Picker("Month", selection: $workspace.edit.month) {
+                    Text("No month").tag(0)
+                    Divider()
+                    ForEach(1...12, id: \.self) { month in
+                        Text(PhotoEdit.monthName(month)).tag(month)
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+                TextField("Year", value: $workspace.edit.year, format: .number.grouping(.never))
+                    .labelsHidden()
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 56)
+            }
+        }
+    }
+
+    // MARK: Plain photos
+
+    private var plainPhotoSection: some View {
+        Section("Photo") {
+            Picker("Goes with", selection: Binding(
+                get: { workspace.linkablePaintings.contains { $0.id == workspace.edit.goesWith } ? workspace.edit.goesWith : nil },
+                set: { workspace.link(toPainting: $0) }
+            )) {
+                Text("None").tag(PhotoItem.ID?.none)
+                if !workspace.linkablePaintings.isEmpty {
+                    Divider()
+                    ForEach(workspace.linkablePaintings) { item in
+                        Text(workspace.paintingLabel(item)).tag(PhotoItem.ID?.some(item.id))
+                    }
+                }
+            }
+            .help("Pick the painting this photo shows, to copy its title and date.")
+            TextField("Title", text: $workspace.edit.title, prompt: Text("Required"))
+            if workspace.showMissingFields && workspace.isTitleMissing {
+                requiredNote("Add a title. It's used in the file name and saved inside the JPG.")
+            }
+            dateRow
+        }
+    }
+
+    private var cropSection: some View {
+        let crop = workspace.edit.crop ?? PlainCrop()
+        return Section {
+            Picker("Shape", selection: Binding(
+                get: { crop.shape },
+                set: { workspace.setCropShape($0) }
+            )) {
+                ForEach(CropShape.allCases) { shape in
+                    Text(shape.label).tag(shape)
+                }
+            }
+            if crop.shape.hasOrientation {
+                Picker("Orientation", selection: Binding(
+                    get: { crop.orientation },
+                    set: { workspace.setCropOrientation($0) }
+                )) {
+                    ForEach(Orientation.allCases) { o in
+                        Text(o.label).tag(o)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+            LabeledContent("Turn") {
+                HStack(spacing: 6) {
+                    Button { workspace.turn(clockwise: false) } label: {
+                        Image(systemName: "rotate.left")
+                    }
+                    .help("Turn a quarter turn to the left")
+                    Button { workspace.turn(clockwise: true) } label: {
+                        Image(systemName: "rotate.right")
+                    }
+                    .help("Turn a quarter turn to the right")
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Straighten")
+                    Spacer()
+                    Text(String(format: "%.1f°", crop.angle))
+                        .monospacedDigit()
+                        .foregroundColor(.secondary)
+                }
+                Slider(value: Binding(
+                    get: { crop.angle },
+                    set: { workspace.setStraighten($0) }
+                ), in: -10...10) { editing in
+                    workspace.straightening(editing)
+                }
+                .help("Level a slightly tilted photo. The crop shrinks so no empty corners show.")
+            }
+            Button("Reset Crop") { workspace.resetCrop() }
+                .help("Keep the whole photo, level")
+        } header: {
+            Text("Crop")
+        } footer: {
+            Text("Drag the box's edges or corners on the photo. Drag inside it to move it.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+    }
+
     private func requiredNote(_ text: String) -> some View {
         Label(text, systemImage: "exclamationmark.circle.fill")
             .font(.callout)
@@ -490,7 +629,7 @@ struct InspectorView: View {
             return "Using the fix from \(workspace.checkerLabel(active.source)). Press After (⌘B) to see it."
         }
         if workspace.checkerPhotos.isEmpty {
-            return "To fix colors, add a photo of your color checker taken in the same light, and turn on Color checker photo for it."
+            return "To fix colors, add a photo of your color checker taken in the same light, and set its Photo type to Color Checker."
         }
         switch workspace.edit.colorFix {
         case .automatic: return "No checker photo from the same day. Pick one above to use it."

@@ -328,6 +328,61 @@ enum ImageProcessor {
         return CGSize(width: targetW, height: (targetW / ratio).rounded())
     }
 
+    // MARK: Plain photos
+
+    /// Turns, straightens and crops a plain photo. Without straightening this is a pure crop,
+    /// so the kept pixels are exactly the camera's.
+    static func cropAndTurn(_ image: CIImage, crop: PlainCrop) throws -> CIImage {
+        var turned = image
+        switch crop.quarterTurns % 4 {
+        case 1: turned = turned.oriented(.right)   // clockwise
+        case 2: turned = turned.oriented(.down)
+        case 3: turned = turned.oriented(.left)
+        default: break
+        }
+        turned = turned.transformed(by: CGAffineTransform(translationX: -turned.extent.minX, y: -turned.extent.minY))
+        let w = turned.extent.width, h = turned.extent.height
+
+        if crop.angle != 0 {
+            // Core Image's y goes up, so a clockwise turn is a negative angle.
+            let spin = CGAffineTransform(translationX: -w / 2, y: -h / 2)
+                .concatenating(CGAffineTransform(rotationAngle: -crop.angle * .pi / 180))
+                .concatenating(CGAffineTransform(translationX: w / 2, y: h / 2))
+            turned = turned.transformed(by: spin)
+        }
+
+        // The crop is measured from the top-left; Core Image measures from the bottom-left.
+        let r = crop.rect
+        let x = max(0, (r.minX * w).rounded())
+        let y = max(0, ((1 - r.maxY) * h).rounded())
+        let cw = min((r.width * w).rounded(), w - x)
+        let ch = min((r.height * h).rounded(), h - y)
+        guard cw >= 1, ch >= 1 else { throw EaselError.cannotRender }
+        return turned.cropped(to: CGRect(x: x, y: y, width: cw, height: ch))
+            .transformed(by: CGAffineTransform(translationX: -x, y: -y))
+    }
+
+    /// Crops the full-resolution plain photo and saves both JPGs.
+    /// Returns the pixel size of the full-size image.
+    static func exportPlain(photo: LoadedPhoto, crop: PlainCrop, options: ExportOptions, info: PhotoInfo,
+                            fullURL: URL, webURL: URL) throws -> CGSize {
+        let cropped = try cropAndTurn(photo.full, crop: crop)
+        try writeJPEG(cropped, to: fullURL, quality: options.fullQuality, dpi: 300, info: info)
+
+        let web = webVersion(of: cropped, longEdge: options.webLongEdge, sharpen: options.webSharpen)
+        try writeJPEG(web, to: webURL, quality: options.webQuality, dpi: 72, info: info)
+        return cropped.extent.size
+    }
+
+    /// A quick, screen-sized version of a cropped plain photo for the After view.
+    static func previewPlain(photo: LoadedPhoto, crop: PlainCrop) throws -> CGImage {
+        let cropped = try cropAndTurn(photo.preview, crop: crop)
+        guard let cg = context.createCGImage(cropped, from: cropped.extent.integral, format: .RGBA8, colorSpace: sRGB) else {
+            throw EaselError.cannotRender
+        }
+        return cg
+    }
+
     // MARK: Helpers
 
     private static func scaled(_ image: CIImage, by scale: CGFloat) -> CIImage {

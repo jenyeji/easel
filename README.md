@@ -29,18 +29,32 @@ A small Mac app for photographing paintings. Open a photo (RAW or JPG), drag the
 3. Fill in the **title**, **artist**, **date** (year, and month if you know it), and anything else you use (medium, record ID), and pick the **canvas size**. Portrait or landscape is guessed for you. If no size is picked yet, Easel picks the one closest to the painting's shape and tells you. When two sizes have the same shape (like 8x10 and 16x20), it picks the one you've used most. Leave Artist or Medium empty to use your defaults from Settings (shown in grey).
 4. Press **After** (or ⌘B) to check the straightened result.
 5. Check the **file name**. Pick a style from the menu (like Title_Date_Artist), or type a name for just this photo. Below that, **Save to** shows where the files will go. Click the folder name to switch to a recent folder, or choose a new one.
-6. Press **Save JPGs** (⌘S). A title and canvas size are required. If one is missing, Easel says so and marks it in red. Easel saves both files and moves to the next photo. When you come back to a saved photo, the panel shows a green **Saved** check and the button changes to **Save Again**, which makes another copy. If you change anything, the button turns blue again.
+6. Press **Save JPGs** (⌘S). A title and canvas size are required. If one is missing, Easel says so and marks it in red. Easel saves both files and shows the After view. When you come back to a saved photo, the panel shows a green **Saved** check and the button changes to **Save Again**, which saves the files again and replaces the old ones. If you change anything, the button turns blue again.
 
 Handy keys: ⌘[ and ⌘] go to the previous and next photo, ⌘E finds the edges again.
 
 Easel remembers your photo list. Quit and reopen, and every photo is still there with its corners, info and saved check, and the photo you had open comes back. Right-click a photo and choose **Remove from List** to take it off. This doesn't delete the file. Photos added with Add Photos stay where they are on your Mac. If you move or delete one, Easel takes it off the list next time it opens.
+
+## Plain photos
+
+Some photos shouldn't be straightened: a process shot of your painting next to the still life, your setup, a painting framed on a wall. For these, set **Photo type** to **Plain Photo** at the top of the right panel. Easel then only crops and turns the photo.
+
+1. The whole photo is kept to start. Drag the box's edges or corners to crop, and drag inside the box to move it.
+2. Pick a **Shape** if you want one (1:1, 4:5, 3:2, 16:9, or the photo's own shape), and switch between portrait and landscape. **Free** lets you drag any shape.
+3. The **Turn** buttons turn the photo a quarter turn. **Straighten** levels a slightly tilted photo. The box shrinks so no empty corners show. **Reset Crop** goes back to the whole photo, level.
+4. Pick the painting it **Goes with** to copy that painting's title and date, or type them. A title is required.
+5. Press **Save JPGs** (⌘S). The full-size JPG keeps the cropped pixels exactly as the camera took them, unless you straightened it. The web JPG uses your web size from Settings.
+
+Plain photos are named with your file name style plus `_photo`, like `sunset-over-pescadero_2026_photo.jpg`. If that name is already used, Easel adds a number: `_photo-2`, `_photo-3`. The canvas size, medium and record ID are left out of the name and the JPG's details. The artist comes from Settings, or from the painting it goes with. The color fix works the same as for paintings.
+
+Plain photos have a teal crop icon in the list.
 
 ## Color checker
 
 If you have a ColorChecker (like the Calibrite ColorChecker Classic Mini), Easel can fix your photos' colors so the paint looks true to life.
 
 1. At the start of a session, take one photo of the checker in the same spot and light as your paintings, with the same camera settings. Take a new one if the light changes.
-2. In Easel, open that photo and turn on **Color checker photo** at the top of the right panel. Easel finds the chart's colored squares and puts the corners exactly on their outer corners. The chart can be at any angle, upside down, or as small as a twentieth of the photo's width. If it was missed, press **Find Chart Again** or **Auto-Find Edges** (⌘E), or drag the corners onto the outer corners of the colored squares (not the black frame) yourself. Each small white square on top should sit inside one color.
+2. In Easel, open that photo and set **Photo type** to **Color Checker** at the top of the right panel. Easel finds the chart's colored squares and puts the corners exactly on their outer corners. The chart can be at any angle, upside down, or as small as a twentieth of the photo's width. If it was missed, press **Find Chart Again** or **Auto-Find Edges** (⌘E), or drag the corners onto the outer corners of the colored squares (not the black frame) yourself. Each small white square on top should sit inside one color.
 3. The panel shows how well it worked: how far off the colors were, how close they are with the fix (under 2 is hard to see), and the chart's squares before and after. The dot in each square is the true color.
 4. Photos taken after the checker photo on the same day use its fix automatically, until the next checker photo. Each painting's **Color** menu shows which fix it's using. You can pick a different one or turn it off. Press **After** (⌘B) to see the result. The saved JPGs use it too.
 

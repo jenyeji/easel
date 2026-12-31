@@ -34,7 +34,8 @@ struct EaselApp: App {
                 Divider()
                 Button("Auto-Find Edges") { workspace.findEdges() }
                     .keyboardShortcut("e")
-                Button("Reset Corners") { workspace.resetCorners() }
+                    .disabled(workspace.edit.isPlain)
+                Button(workspace.edit.isPlain ? "Reset Crop" : "Reset Corners") { workspace.resetCorners() }
                 Divider()
                 Button("Switch Before / After") { workspace.toggleBeforeAfter() }
                 .keyboardShortcut("b")

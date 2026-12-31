@@ -164,18 +164,20 @@ final class AppSettings: ObservableObject {
 
     /// The base file name (no extension) for a painting.
     /// A name typed for the photo wins; otherwise the naming style is used.
+    /// Plain photos have no size, medium or record ID, so those blanks are left empty.
     func fileBaseName(for edit: PhotoEdit, originalURL: URL?) -> String {
         let typed = NameBuilder.cleanFileName(edit.customFileName)
         if !typed.isEmpty { return typed }
 
+        let plain = edit.isPlain
         let values: [String: String] = [
             "title": edit.title,
-            "size": edit.sizeLabel(presets: presets),
+            "size": plain ? "" : edit.sizeLabel(presets: presets),
             "year": String(edit.year),
             "date": edit.dateForFileName,
-            "medium": medium(for: edit),
+            "medium": plain ? "" : medium(for: edit),
             "artist": artist(for: edit),
-            "record": edit.recordID,
+            "record": plain ? "" : edit.recordID,
             "today": Self.dayString(Date()),
             "original": originalURL?.deletingPathExtension().lastPathComponent ?? "IMG_0001"
         ]
